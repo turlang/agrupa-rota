@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agrupador SPX → Circuit</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #f0f2f5; margin: 0; padding: 16px; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .card { background: #fff; width: 100%; max-width: 440px; padding: 28px 22px; border-radius: 18px; box-shadow: 0 8px 24px rgba(0,0,0,0.08); text-align: center; }
+    h1 { font-size: 21px; color: #111; margin: 0 0 8px; }
+    p { font-size: 14px; color: #555; margin: 0 0 22px; line-height: 1.45; }
+    .btn-upload { width: 100%; background: #ee4d2d; color: #fff; font-size: 16px; font-weight: 600; padding: 16px; border-radius: 12px; cursor: pointer; border: none; }
+    .btn-upload:hover { background: #d73211; }
+    .status { margin-top: 15px; font-size: 13px; color: #666; word-break: break-word; }
+    .resultado { margin-top: 20px; padding: 16px; border-radius: 12px; background: #ecfdf5; border: 1px solid #a7f3d0; display: none; text-align: left; }
+    .resultado strong { color: #065f46; display: block; font-size: 16px; margin-bottom: 4px; }
+    .resultado span { color: #047857; font-size: 14px; display: block; margin-bottom: 14px; }
+    .btn-baixar { display: block; width: 100%; background: #059669; color: #fff; text-align: center; text-decoration: none; padding: 14px; border-radius: 10px; font-weight: 600; font-size: 15px; }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <h1>📦 Agrupador SPX → Circuit</h1>
+  <p>Selecione o arquivo da Shopee (Excel <b>.xlsx</b> ou <b>.csv</b>) para agrupar endereços e ordens.</p>
+
+  <input type="file" id="csvInput" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*" style="display:none;">
+  <button type="button" class="btn-upload" onclick="document.getElementById('csvInput').click()">
+    📂 Selecionar Arquivo da Rota
+  </button>
+
+  <div id="status" class="status"></div>
+
+  <div id="resultado" class="resultado">
+    <strong>✅ Rota Agrupada com Sucesso!</strong>
+    <span id="resDetalhes"></span>
+    <a id="btnDownload" class="btn-baixar" download="Rota_Circuit_Agrupada.csv">⬇️ Baixar Arquivo Pronto</a>
+  </div>
+</div>
+
+<script>
+async function descompactarDeflate(bytes) {
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
+  writer.write(bytes);
+  writer.close();
+  const buf = await new Response(ds.readable).arrayBuffer();
+  return new TextDecoder('utf-8').decode(buf);
+}
+
+async function lerXLSXOffline(arrayBuffer) {
+  const view = new DataView(arrayBuffer);
+  const bytes = new Uint8Array(arrayBuffer);
+  const decoder = new TextDecoder('utf-8');
+  const arquivos = new Map();
+
+  let eocdOffset = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocdOffset = i; break; }
+  }
+  if (eocdOffset === -1) throw new Error("Arquivo Excel inválido.");
+
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+  const totalEntries = view.getUint16(eocdOffset + 10, true);
+  let pos = cdOffset;
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (view.getUint32(pos, true) !== 0x02014b50) break;
+    const compMethod = view.getUint16(pos + 10, true);
+    const compSize = view.getUint32(pos + 20, true);
+    const nameLen = view.getUint16(pos + 28, true);
+    const extraLen = view.getUint16(pos + 30, true);
+    const commentLen = view.getUint16(pos + 32, true);
+    const localHeaderOffset = view.getUint32(pos + 42, true);
+    const fileName = decoder.decode(bytes.slice(pos + 46, pos + 46 + nameLen));
+    pos += 46 + nameLen + extraLen + commentLen;
+
+    if (fileName.endsWith('.xml')) {
+      const lNameLen = view.getUint16(localHeaderOffset + 26, true);
+      const lExtraLen = view.getUint16(localHeaderOffset + 28, true);
+      const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+      const compData = bytes.slice(dataStart, dataStart + compSize);
+      if (compMethod === 0) arquivos.set(fileName, decoder.decode(compData));
+      else if (compMethod === 8) arquivos.set(fileName, await descompactarDeflate(compData));
+    }
+  }
+  const sharedStrings = [];
+  if (arquivos.has('xl/sharedStrings.xml')) {
+    const xmlDoc = new DOMParser().parseFromString(arquivos.get('xl/sharedStrings.xml'), 'text/xml');
+    const sis = xmlDoc.getElementsByTagName('si');
+    for (let i = 0; i < sis.length; i++) {
+      const ts = sis.item(i).getElementsByTagName('t');
+      let texto = '';
+      for (let j = 0; j < ts.length; j++) texto += ts.item(j).textContent;
+      sharedStrings.push(texto);
+    }
+  }
+
+  const sheetKey = Array.from(arquivos.keys()).find(k => k.startsWith('xl/worksheets/sheet')) || 'xl/worksheets/sheet1.xml';
+  if (!arquivos.has(sheetKey)) throw new Error("Planilha não encontrada dentro do Excel.");
+
+  const sheetDoc = new DOMParser().parseFromString(arquivos.get(sheetKey), 'text/xml');
+  const rowNodes = sheetDoc.getElementsByTagName('row');
+  const matriz = [];
+
+  function colParaIndice(ref) {
+    const letras = ref.replace(/[0-9]/g, '');
+    let idx = 0;
+    for (let i = 0; i < letras.length; i++) idx = idx * 26 + (letras.charCodeAt(i) - 64);
+    return idx - 1;
+  }
+
+  for (let i = 0; i < rowNodes.length; i++) {
+    const cells = rowNodes.item(i).getElementsByTagName('c');
+    const linhaMap = new Map();
+    let maxCol = 0;
+    for (let j = 0; j < cells.length; j++) {
+      const c = cells.item(j);
+      const ref = c.getAttribute('r') || '';
+      const colIdx = ref ? colParaIndice(ref) : j;
+      if (colIdx > maxCol) maxCol = colIdx;
+      const tipo = c.getAttribute('t');
+      const vNode = c.getElementsByTagName('v').item(0);
+      const isNode = c.getElementsByTagName('is').item(0);
+      let valor = '';
+      if (tipo === 's' && vNode) valor = sharedStrings.at(parseInt(vNode.textContent, 10)) ?? '';
+      else if (tipo === 'inlineStr' && isNode) valor = isNode.textContent;
+      else if (vNode) valor = vNode.textContent;
+      linhaMap.set(colIdx, valor);
+    }
+    const linha = [];
+    for (let k = 0; k <= maxCol; k++) linha.push(linhaMap.get(k) ?? '');
+    matriz.push(linha);
+  }
+  return matriz;
+}
+
+function parseCSV(text) {
+  const primeiraLinha = text.split(/\r?\n/).at(0) || '';
+  const sep = (primeiraLinha.match(/;/g) || []).length > (primeiraLinha.match(/,/g) || []).length ? ';' : ',';
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charAt(i), next = text.charAt(i + 1);
+    if (inQuotes) {
+      if (c === '"' && next === '"') { field += '"'; i++; }
+      else if (c === '"') { inQuotes = false; }
+      else { field += c; }
+    } else {
+      if (c === '"') { inQuotes = true; }
+      else if (c === sep) { row.push(field); field = ''; }
+      else if (c === '\r' && next === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; }
+      else if (c === '\n' || c === '\r') { row.push(field); rows.push(row); row = []; field = ''; }
+      else { field += c; }
+    }
+  }
+  if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.length > 1);
+}
+
+function gerarChaveEndereco(endereco) {
+  if (!endereco) return "";
+  const partes = String(endereco).split(',');
+  let base = partes.length >= 2 ? `${partes.at(0) || ''} ${partes.at(1) || ''}` : (partes.at(0) || '');
+  base = base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^\w\s]/g, ' ');
+  const mapa = new Map([
+    [/\bR\b/g, 'RUA'], [/\bAV\b/g, 'AVENIDA'], [/\bAL\b/g, 'ALAMEDA'],
+    [/\bPC\b/g, 'PRACA'], [/\bTV\b/g, 'TRAVESSA'], [/\bEST\b/g, 'ESTRADA'],
+    [/\bROD\b/g, 'RODOVIA'], [/\bPRF\b/g, 'PROFESSOR'], [/\bPROF\b/g, 'PROFESSOR'],
+    [/\bCONS\b/g, 'CONSELHEIRO'], [/\bDES\b/g, 'DESEMBARGADOR'],
+    [/\bDR\b/g, 'DOUTOR'], [/\bDRA\b/g, 'DOUTORA'], [/\bENG\b/g, 'ENGENHEIRO'],
+    [/\bCEL\b/g, 'CORONEL'], [/\bGEN\b/g, 'GENERAL'], [/\bMAL\b/g, 'MARECHAL'],
+    [/\bBRIG\b/g, 'BRIGADEIRO'], [/\bPRES\b/g, 'PRESIDENTE'],
+    [/\bSTA\b/g, 'SANTA'], [/\bSTO\b/g, 'SANTO'], [/\bS\b/g, 'SAO'],
+    [/\bJD\b/g, 'JARDIM'], [/\bVL\b/g, 'VILA'], [/\bPQ\b/g, 'PARQUE'],
+    [/\b(N|NUM|NUMERO)\b/g, '']
+  ]);
+  mapa.forEach((troca, regex) => { base = base.replace(regex, troca); });
+  base = base.replace(/\s+/g, ' ').trim();
+  if (!/^(RUA|AVENIDA|ALAMEDA|PRACA|TRAVESSA|VIELA|ESTRADA|RODOVIA|LARGO)\b/.test(base)) base = 'RUA ' + base;
+  return base.replace(/\b0+(\d+)\b/g, '$1');
+}
+
+function formatarAddressLine1(endereco) {
+  const partes = String(endereco).split(',');
+  let rua = (partes.at(0) || '').trim();
+  let num = (partes.at(1) || '').trim();
+  rua = rua.replace(/^(R\.|R|Rua)\s+/i, 'Rua ').replace(/^(Av\.|Av|Avenida)\s+/i, 'Avenida ')
+           .replace(/^(Al\.|Al|Alameda)\s+/i, 'Alameda ').replace(/^(Pç\.|Pc\.|Pc|Praça|Praca)\s+/i, 'Praça ');
+  return num ? `${rua}, ${num}` : rua;
+}
+
+function extrairComplemento(endereco) {
+  const partes = String(endereco).split(',');
+  return partes.length > 2 ? partes.slice(2).map(p => p.trim()).filter(Boolean).join(', ') : '';
+}
+
+function escaparCSV(valor) {
+  const str = String(valor ?? '');
+  return (str.includes(',') || str.includes('"') || str.includes('\n')) ? `"${str.replace(/"/g, '""')}"` : str;
+}
+
+function encontrarIndice(cabecalho, opcoes) {
+  for (const nome of opcoes) {
+    const idx = cabecalho.findIndex(c => String(c || '').toLowerCase().trim() === nome.toLowerCase());
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+document.getElementById('csvInput').addEventListener('change', async function(e) {
+  const status = document.getElementById('status');
+  const divRes = document.getElementById('resultado');
+  divRes.style.display = 'none';
+  const file = e.target.files.item(0);
+  if (!file) return;
+  status.textContent = "Processando: " + file.name + "...";
+
+  try {
+    const buffer = await file.arrayBuffer();
+    const u8 = new Uint8Array(buffer);
+    let linhas = (u8.at(0) === 0x50 && u8.at(1) === 0x4B)
+      ? await lerXLSXOffline(buffer)
+      : parseCSV(new TextDecoder('utf-8').decode(buffer));
+
+    if (linhas.length < 2) { status.textContent = "❌ Arquivo vazio ou inválido."; return; }
+
+    const cabecalho = linhas.at(0).map(h => String(h || '').replace(/^\uFEFF/, '').trim());
+    const idxSeq = encontrarIndice(cabecalho, ['Sequence', 'Sequência', 'Ordem', 'Stop']);
+    const idxAddr = encontrarIndice(cabecalho, ['Destination Address', 'Address', 'Endereço', 'Address Line 1']);
+    const idxBairro = encontrarIndice(cabecalho, ['Bairro', 'Neighborhood']);
+    const idxCity = encontrarIndice(cabecalho, ['City', 'Cidade']);
+    const idxZip = encontrarIndice(cabecalho, ['Zipcode/Postal code', 'Postal Code', 'CEP', 'Zipcode']);
+
+    if (idxAddr === -1 || idxSeq === -1) {
+      status.textContent = "❌ Colunas não encontradas. Lidas: " + cabecalho.join(' | ');
+      return;
+    }
+
+    const registros = linhas.slice(1)
+      .filter(cols => cols && String(cols.at(idxAddr) || '').trim() !== '')
+      .map(cols => {
+        const seqRaw = String(cols.at(idxSeq) || '').trim();
+        const seqNum = parseInt(seqRaw, 10);
+        return {
+          seqRaw, seqNum: isNaN(seqNum) ? 0 : seqNum,
+          addr: String(cols.at(idxAddr) || '').trim(),
+          bairro: String(cols.at(idxBairro) || '').trim(),
+          city: String(cols.at(idxCity) || '').trim(),
+          zip: String(cols.at(idxZip) || '').trim()
+        };
+      }).sort((a, b) => a.seqNum - b.seqNum);
+
+    const grupos = new Map();
+    for (const item of registros) {
+      const chave = gerarChaveEndereco(item.addr);
+      if (!grupos.has(chave)) {
+        grupos.set(chave, {
+          addr1: formatarAddressLine1(item.addr), comps: [],
+          bairro: item.bairro, city: item.city, zip: item.zip, seqs: []
+        });
+      }
+      const g = grupos.get(chave);
+      const comp = extrairComplemento(item.addr);
+      if (comp && !g.comps.includes(comp)) g.comps.push(comp);
+      if (item.seqRaw) g.seqs.push(item.seqRaw);
+    }
+
+    const saidaLinhas = Array.of(Array.of('Address Line 1', 'Address Line 2', 'Bairro', 'City', 'Postal Code', 'Pacotes Na Parada').join(','));
+    grupos.forEach(g => {
+      let pacotesStr = g.seqs.join(', ');
+      if (g.seqs.length >= 5) pacotesStr += `; Total: ${g.seqs.length} pacotes.`;
+      saidaLinhas.push(Array.of(
+        escaparCSV(g.addr1), escaparCSV(g.comps.join(' / ')),
+        escaparCSV(g.bairro), escaparCSV(g.city), escaparCSV(g.zip), escaparCSV(pacotesStr)
+      ).join(','));
+    });
+
+    const blob = new Blob(Array.of('\uFEFF' + saidaLinhas.join('\n')), { type: 'text/csv;charset=utf-8;' });
+    const btnDownload = document.getElementById('btnDownload');
+    btnDownload.href = URL.createObjectURL(blob);
+    document.getElementById('resDetalhes').textContent = `${registros.length} pacotes agrupados em ${grupos.size} paradas.`;
+    status.textContent = "";
+    divRes.style.display = 'block';
+    btnDownload.click();
+  } catch (err) {
+    status.textContent = "❌ Erro ao processar: " + err.message;
+  }
+});
+</script>
+</body>
+</html>
