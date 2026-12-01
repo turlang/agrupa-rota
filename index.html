@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agrupador de Rota SPX → Circuit</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="card">
+    <h1>📦 Agrupador SPX → Circuit</h1>
+    <p>Selecione o arquivo CSV exportado da Shopee para agrupar endereços iguais e juntar os números de ordem.</p>
+    
+    <label class="btn-upload">
+      Selecionar Arquivo CSV
+      <input type="file" id="csvInput" accept=".csv,text/csv">
+    </label>
+
+    <div id="erro" class="msg-erro"></div>
+
+    <div id="resultado">
+      <strong id="resTitulo">✅ Rota Agrupada!</strong>
+      <span id="resDetalhes"></span>
+      <a id="btnDownload" class="btn-baixar" download="Rota_Circuit_Agrupada.csv">⬇️ Baixar Arquivo Pronto</a>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
