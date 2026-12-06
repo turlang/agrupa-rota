@@ -1,15 +1,14 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#ee4d2d">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Agrupador SPX → Circuit</title>
   <link rel="manifest" href="manifest.json">
   <script>
-    if ('serviceWorker' in navigator) {
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js');
     }
   </script>
@@ -19,8 +18,7 @@
     .card { background: #fff; width: 100%; max-width: 440px; padding: 28px 22px; border-radius: 18px; box-shadow: 0 8px 24px rgba(0,0,0,0.08); text-align: center; }
     h1 { font-size: 21px; color: #111; margin: 0 0 8px; }
     p { font-size: 14px; color: #555; margin: 0 0 22px; line-height: 1.45; }
-    .btn-upload { width: 100%; background: #ee4d2d; color: #fff; font-size: 16px; font-weight: 600; padding: 18px; border-radius: 14px; cursor: pointer; border: none; box-shadow: 0 4px 12px rgba(238, 77, 45, 0.3); }
-    .btn-upload:active { transform: scale(0.98); background: #d73211; }
+    .btn-upload { width: 100%; background: #ee4d2d; color: #fff; font-size: 16px; font-weight: 600; padding: 18px; border-radius: 14px; cursor: pointer; border: none; }
     .status { margin-top: 15px; font-size: 13px; color: #666; word-break: break-word; }
     .resultado { margin-top: 20px; padding: 16px; border-radius: 12px; background: #ecfdf5; border: 1px solid #a7f3d0; display: none; text-align: left; }
     .resultado strong { color: #065f46; display: block; font-size: 16px; margin-bottom: 4px; }
@@ -29,25 +27,18 @@
   </style>
 </head>
 <body>
-
 <div class="card">
   <h1>📦 Agrupador SPX → Circuit</h1>
   <p>Selecione o arquivo da Shopee (Excel <b>.xlsx</b> ou <b>.csv</b>) para agrupar endereços e ordens.</p>
-
   <input type="file" id="csvInput" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*" style="display:none;">
-  <button type="button" class="btn-upload" onclick="document.getElementById('csvInput').click()">
-    📂 Selecionar Arquivo da Rota
-  </button>
-
+  <button type="button" class="btn-upload" onclick="document.getElementById('csvInput').click()">📂 Selecionar Arquivo da Rota</button>
   <div id="status" class="status"></div>
-
   <div id="resultado" class="resultado">
     <strong>✅ Rota Agrupada com Sucesso!</strong>
     <span id="resDetalhes"></span>
     <a id="btnDownload" class="btn-baixar">⬇️ Baixar Arquivo Pronto</a>
   </div>
 </div>
-
 <script src="app.js"></script>
 </body>
 </html>
