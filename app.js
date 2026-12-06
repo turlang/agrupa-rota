@@ -133,4 +133,80 @@ function extrairNumeroPorta(endereco) {
   const match = numero.toUpperCase().match(/\d+/);
   return match ? String(parseInt(match.at(0), 10)) : (numero.toUpperCase().replace(/^(N|NUM|NUMERO|SN|S\/N)\b/g, '').trim() || 'SN');
 }
+function separarPartesEndereco(endereco) {
+  const texto = String(endereco || '').trim();
+  const match = texto.match(/^([^\d,]+?)[,\s]+(\d+[A-Za-z]?)\b[,\s]*(.*)$/);
+  if (match) {
+    return {
+      rua: match.at(1).trim(),
+      numero: match.at(2).trim(),
+      complemento: match.at(3).trim()
+    };
+  }
+  const partes = texto.split(',');
+  return {
+    rua: (partes.at(0) || '').trim(),
+    numero: (partes.at(1) || '').trim(),
+    complemento: partes.slice(2).map(p => p.trim()).filter(Boolean).join(', ')
+  };
+}
+
+function extrairNumeroPorta(endereco) {
+  const { numero } = separarPartesEndereco(endereco);
+  const match = numero.toUpperCase().match(/\d+/);
+  if (match) return String(parseInt(match.at(0), 10));
+  return numero.toUpperCase().replace(/^(N|NUM|NUMERO|SN|S\/N)\b/g, '').trim() || 'SN';
+}
+
+function gerarChaveEndereco(endereco) {
+  if (!endereco) return "";
+  const { rua: ruaRaw } = separarPartesEndereco(endereco);
+  let rua = ruaRaw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  rua = rua.replace(/[^\w\s]/g, ' ');
+  rua = rua.replace(/\b(R|RUA|AV|AVENIDA|AL|ALAMEDA|PC|PRACA|TV|TRAVESSA|EST|ESTRADA|ROD|RODOVIA|VL|VIELA|LG|LARGO|PTE|PONTE|VD|VIADUTO|PCA)\b/g, ' ');
+  rua = rua.replace(/\b(DE|DA|DO|DOS|DAS|E)\b/g, ' ');
+
+  const mapa = new Map([
+    [/\bCON\b/g, 'CONEGO'], [/\bCONEGO\b/g, 'CONEGO'],
+    [/\bPRF\b/g, 'PROFESSOR'], [/\bPROF\b/g, 'PROFESSOR'], [/\bPROFA\b/g, 'PROFESSORA'],
+    [/\bCONS\b/g, 'CONSELHEIRO'], [/\bDES\b/g, 'DESEMBARGADOR'], [/\bDESEMB\b/g, 'DESEMBARGADOR'],
+    [/\bDR\b/g, 'DOUTOR'], [/\bDRA\b/g, 'DOUTORA'], [/\bDRS\b/g, 'DOUTORES'],
+    [/\bENG\b/g, 'ENGENHEIRO'], [/\bENGO\b/g, 'ENGENHEIRO'], [/\bENGA\b/g, 'ENGENHEIRA'],
+    [/\bCEL\b/g, 'CORONEL'], [/\bTEN\b/g, 'TENENTE'], [/\bCAP\b/g, 'CAPITAO'],
+    [/\bMAJ\b/g, 'MAJOR'], [/\bSARG\b/g, 'SARGENTO'], [/\bSGT\b/g, 'SARGENTO'],
+    [/\bGEN\b/g, 'GENERAL'], [/\bMAL\b/g, 'MARECHAL'], [/\bBRIG\b/g, 'BRIGADEIRO'],
+    [/\bALM\b/g, 'ALMIRANTE'], [/\bPRES\b/g, 'PRESIDENTE'], [/\bGOV\b/g, 'GOVERNADOR'],
+    [/\bPREF\b/g, 'PREFEITO'], [/\bSEN\b/g, 'SENADOR'], [/\bDEP\b/g, 'DEPUTADO'],
+    [/\bVER\b/g, 'VEREADOR'], [/\bMIN\b/g, 'MINISTRO'], [/\bEMB\b/g, 'EMBAIXADOR'],
+    [/\bCOM\b/g, 'COMENDADOR'], [/\bCOMEND\b/g, 'COMENDADOR'], [/\bBAR\b/g, 'BARAO'],
+    [/\bVISC\b/g, 'VISCONDE'], [/\bMARQ\b/g, 'MARQUES'], [/\bCONDE\b/g, 'CONDE'],
+    [/\bPE\b/g, 'PADRE'], [/\bFR\b/g, 'FREI'], [/\bMONS\b/g, 'MONSENHOR'],
+    [/\bCARD\b/g, 'CARDEAL'], [/\bBPO\b/g, 'BISPO'], [/\bMME\b/g, 'MADAME'],
+    [/\bSTA\b/g, 'SANTA'], [/\bSTO\b/g, 'SANTO'], [/\bS\b/g, 'SAO'],
+    [/\bNS\b/g, 'NOSSA SENHORA'], [/\bN\s+SRA\b/g, 'NOSSA SENHORA'],
+    [/\bJD\b/g, 'JARDIM'], [/\bPQ\b/g, 'PARQUE'], [/\bCH\b/g, 'CHACARA'],
+    [/\bRES\b/g, 'RESIDENCIAL'], [/\bCOND\b/g, 'CONDOMINIO'], [/\bED\b/g, 'EDIFICIO']
+  ]);
+
+  mapa.forEach((troca, regex) => { rua = rua.replace(regex, troca); });
+  rua = rua.replace(/\b[A-Z]\b/g, ' ').replace(/\s+/g, ' ').trim();
+  return `${rua} | ${extrairNumeroPorta(endereco)}`;
+}
+
+function formatarAddressLine1(endereco) {
+  let { rua, numero } = separarPartesEndereco(endereco);
+  rua = rua.replace(/^(R\.|R|Rua)\s+/i, 'Rua ').replace(/^(Av\.|Av|Avenida)\s+/i, 'Avenida ')
+           .replace(/^(Al\.|Al|Alameda)\s+/i, 'Alameda ').replace(/^(Pç\.|Pc\.|Pc|Praça|Praca)\s+/i, 'Praça ')
+           .replace(/\bCon\.?\b/gi, 'Cônego').replace(/\bCard\.?\b/gi, 'Cardeal')
+           .replace(/\bPrf\.?\b/gi, 'Professor').replace(/\bProf\.?\b/gi, 'Professor')
+           .replace(/\bCons\.?\b/gi, 'Conselheiro').replace(/\bDes\.?\b/gi, 'Desembargador')
+           .replace(/\bBrig\.?\b/gi, 'Brigadeiro').replace(/\bEng\.?\b/gi, 'Engenheiro')
+           .replace(/\bDr\.?\b/gi, 'Doutor').replace(/\bDra\.?\b/gi, 'Doutora');
+  return numero ? `${rua}, ${numero}` : rua;
+}
+
+function extrairComplemento(endereco) {
+  return separarPartesEndereco(endereco).complemento;
+}
+
 
