@@ -35,7 +35,7 @@
   <div id="resultado" class="resultado">
     <strong>✅ Rota Agrupada com Sucesso!</strong>
     <span id="resDetalhes"></span>
-    <a id="btnDownload" class="btn-baixar" download="Rota_Circuit_Agrupada.csv">⬇️ Baixar Arquivo Pronto</a>
+    <a id="btnDownload" class="btn-baixar">⬇️ Baixar Arquivo Pronto</a>
   </div>
 </div>
 
@@ -85,6 +85,7 @@ async function lerXLSXOffline(arrayBuffer) {
       else if (compMethod === 8) arquivos.set(fileName, await descompactarDeflate(compData));
     }
   }
+
   const sharedStrings = [];
   if (arquivos.has('xl/sharedStrings.xml')) {
     const xmlDoc = new DOMParser().parseFromString(arquivos.get('xl/sharedStrings.xml'), 'text/xml');
@@ -159,27 +160,73 @@ function parseCSV(text) {
   return rows.filter(r => r.length > 1);
 }
 
+function extrairNumeroPorta(endereco) {
+  const partes = String(endereco).split(',');
+  const raw = (partes.at(1) || '').trim().toUpperCase();
+  const match = raw.match(/\d+/);
+  if (match) return String(parseInt(match.at(0), 10));
+  return raw.replace(/^(N|NUM|NUMERO|SN|S\/N)\b/g, '').trim() || 'SN';
+}
+
 function gerarChaveEndereco(endereco) {
   if (!endereco) return "";
   const partes = String(endereco).split(',');
-  let base = partes.length >= 2 ? `${partes.at(0) || ''} ${partes.at(1) || ''}` : (partes.at(0) || '');
-  base = base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^\w\s]/g, ' ');
+  let rua = (partes.at(0) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  rua = rua.replace(/[^\w\s]/g, ' ');
+
+  rua = rua.replace(/\b(R|RUA|AV|AVENIDA|AL|ALAMEDA|PC|PRACA|TV|TRAVESSA|EST|ESTRADA|ROD|RODOVIA|VL|VIELA|LG|LARGO|PTE|PONTE|VD|VIADUTO|PCA)\b/g, ' ');
+  rua = rua.replace(/\b(DE|DA|DO|DOS|DAS|E)\b/g, ' ');
+
   const mapa = new Map([
-    [/\bR\b/g, 'RUA'], [/\bAV\b/g, 'AVENIDA'], [/\bAL\b/g, 'ALAMEDA'],
-    [/\bPC\b/g, 'PRACA'], [/\bTV\b/g, 'TRAVESSA'], [/\bEST\b/g, 'ESTRADA'],
-    [/\bROD\b/g, 'RODOVIA'], [/\bPRF\b/g, 'PROFESSOR'], [/\bPROF\b/g, 'PROFESSOR'],
-    [/\bCONS\b/g, 'CONSELHEIRO'], [/\bDES\b/g, 'DESEMBARGADOR'],
-    [/\bDR\b/g, 'DOUTOR'], [/\bDRA\b/g, 'DOUTORA'], [/\bENG\b/g, 'ENGENHEIRO'],
-    [/\bCEL\b/g, 'CORONEL'], [/\bGEN\b/g, 'GENERAL'], [/\bMAL\b/g, 'MARECHAL'],
-    [/\bBRIG\b/g, 'BRIGADEIRO'], [/\bPRES\b/g, 'PRESIDENTE'],
+    [/\bPRF\b/g, 'PROFESSOR'], [/\bPROF\b/g, 'PROFESSOR'], [/\bPROFA\b/g, 'PROFESSORA'],
+    [/\bCONS\b/g, 'CONSELHEIRO'], [/\bDES\b/g, 'DESEMBARGADOR'], [/\bDESEMB\b/g, 'DESEMBARGADOR'],
+    [/\bDR\b/g, 'DOUTOR'], [/\bDRA\b/g, 'DOUTORA'], [/\bDRS\b/g, 'DOUTORES'],
+    [/\bENG\b/g, 'ENGENHEIRO'], [/\bENGO\b/g, 'ENGENHEIRO'], [/\bENGA\b/g, 'ENGENHEIRA'],
+    [/\bCEL\b/g, 'CORONEL'], [/\bTEN\b/g, 'TENENTE'], [/\bCAP\b/g, 'CAPITAO'],
+    [/\bMAJ\b/g, 'MAJOR'], [/\bSARG\b/g, 'SARGENTO'], [/\bSGT\b/g, 'SARGENTO'],
+    [/\bGEN\b/g, 'GENERAL'], [/\bMAL\b/g, 'MARECHAL'], [/\bBRIG\b/g, 'BRIGADEIRO'],
+    [/\bALM\b/g, 'ALMIRANTE'], [/\bPRES\b/g, 'PRESIDENTE'], [/\bGOV\b/g, 'GOVERNADOR'],
+    [/\bPREF\b/g, 'PREFEITO'], [/\bSEN\b/g, 'SENADOR'], [/\bDEP\b/g, 'DEPUTADO'],
+    [/\bVER\b/g, 'VEREADOR'], [/\bMIN\b/g, 'MINISTRO'], [/\bEMB\b/g, 'EMBAIXADOR'],
+    [/\bCOM\b/g, 'COMENDADOR'], [/\bCOMEND\b/g, 'COMENDADOR'], [/\bBAR\b/g, 'BARAO'],
+    [/\bVISC\b/g, 'VISCONDE'], [/\bMARQ\b/g, 'MARQUES'], [/\bCONDE\b/g, 'CONDE'],
+    [/\bPE\b/g, 'PADRE'], [/\bFR\b/g, 'FREI'], [/\bMONS\b/g, 'MONSENHOR'],
+    [/\bCARD\b/g, 'CARDEAL'], [/\bBPO\b/g, 'BISPO'], [/\bMME\b/g, 'MADAME'],
     [/\bSTA\b/g, 'SANTA'], [/\bSTO\b/g, 'SANTO'], [/\bS\b/g, 'SAO'],
-    [/\bJD\b/g, 'JARDIM'], [/\bVL\b/g, 'VILA'], [/\bPQ\b/g, 'PARQUE'],
-    [/\b(N|NUM|NUMERO)\b/g, '']
+    [/\bNS\b/g, 'NOSSA SENHORA'], [/\bN\s+SRA\b/g, 'NOSSA SENHORA'],
+    [/\bJD\b/g, 'JARDIM'], [/\bPQ\b/g, 'PARQUE'], [/\bCH\b/g, 'CHACARA'],
+    [/\bRES\b/g, 'RESIDENCIAL'], [/\bCOND\b/g, 'CONDOMINIO'], [/\bED\b/g, 'EDIFICIO'],
+    [/\bEXP\b/g, 'EXPEDICIONARIO'], [/\bEXPS\b/g, 'EXPEDICIONARIOS'],
+    [/\bVOL\b/g, 'VOLUNTARIOS'], [/\bINDEP\b/g, 'INDEPENDENCIA'],
+    [/\bREP\b/g, 'REPUBLICA'], [/\bLIB\b/g, 'LIBERDADE'],
+    [/\bFCO\b/g, 'FRANCISCO'], [/\bANT\b/g, 'ANTONIO'], [/\bJOAQ\b/g, 'JOAQUIM'],
+    [/\bSEB\b/g, 'SEBASTIAO'], [/\bBEN\b/g, 'BENEDITO'], [/\bDOM\b/g, 'DOM']
   ]);
-  mapa.forEach((troca, regex) => { base = base.replace(regex, troca); });
-  base = base.replace(/\s+/g, ' ').trim();
-  if (!/^(RUA|AVENIDA|ALAMEDA|PRACA|TRAVESSA|VIELA|ESTRADA|RODOVIA|LARGO)\b/.test(base)) base = 'RUA ' + base;
-  return base.replace(/\b0+(\d+)\b/g, '$1');
+
+  mapa.forEach((troca, regex) => { rua = rua.replace(regex, troca); });
+  rua = rua.replace(/\s+/g, ' ').trim();
+  const num = extrairNumeroPorta(endereco);
+  return `${rua} | ${num}`;
+}
+
+function distanciaMetros(lat1, lon1, lat2, lon2) {
+  if (!lat1 || !lon1 || !lat2 || !lon2) return 999999;
+  const R = 6371000;
+  const toRad = x => x * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function ruasCompativeis(ruaA, ruaB) {
+  const palavrasA = ruaA.split(' ').filter(Boolean);
+  const palavrasB = ruaB.split(' ').filter(Boolean);
+  const ultA = palavrasA.at(-1);
+  const ultB = palavrasB.at(-1);
+  return ultA && ultB && ultA.length >= 4 && ultA === ultB;
 }
 
 function formatarAddressLine1(endereco) {
@@ -187,7 +234,11 @@ function formatarAddressLine1(endereco) {
   let rua = (partes.at(0) || '').trim();
   let num = (partes.at(1) || '').trim();
   rua = rua.replace(/^(R\.|R|Rua)\s+/i, 'Rua ').replace(/^(Av\.|Av|Avenida)\s+/i, 'Avenida ')
-           .replace(/^(Al\.|Al|Alameda)\s+/i, 'Alameda ').replace(/^(Pç\.|Pc\.|Pc|Praça|Praca)\s+/i, 'Praça ');
+           .replace(/^(Al\.|Al|Alameda)\s+/i, 'Alameda ').replace(/^(Pç\.|Pc\.|Pc|Praça|Praca)\s+/i, 'Praça ')
+           .replace(/\bPrf\.?\b/gi, 'Professor').replace(/\bProf\.?\b/gi, 'Professor')
+           .replace(/\bCons\.?\b/gi, 'Conselheiro').replace(/\bDes\.?\b/gi, 'Desembargador')
+           .replace(/\bBrig\.?\b/gi, 'Brigadeiro').replace(/\bEng\.?\b/gi, 'Engenheiro')
+           .replace(/\bDr\.?\b/gi, 'Doutor').replace(/\bDra\.?\b/gi, 'Doutora');
   return num ? `${rua}, ${num}` : rua;
 }
 
@@ -232,6 +283,8 @@ document.getElementById('csvInput').addEventListener('change', async function(e)
     const idxBairro = encontrarIndice(cabecalho, ['Bairro', 'Neighborhood']);
     const idxCity = encontrarIndice(cabecalho, ['City', 'Cidade']);
     const idxZip = encontrarIndice(cabecalho, ['Zipcode/Postal code', 'Postal Code', 'CEP', 'Zipcode']);
+    const idxLat = encontrarIndice(cabecalho, ['Latitude', 'Lat']);
+    const idxLon = encontrarIndice(cabecalho, ['Longitude', 'Lon', 'Lng']);
 
     if (idxAddr === -1 || idxSeq === -1) {
       status.textContent = "❌ Colunas não encontradas. Lidas: " + cabecalho.join(' | ');
@@ -248,26 +301,68 @@ document.getElementById('csvInput').addEventListener('change', async function(e)
           addr: String(cols.at(idxAddr) || '').trim(),
           bairro: String(cols.at(idxBairro) || '').trim(),
           city: String(cols.at(idxCity) || '').trim(),
-          zip: String(cols.at(idxZip) || '').trim()
+          zip: String(cols.at(idxZip) || '').trim(),
+          lat: idxLat !== -1 ? parseFloat(String(cols.at(idxLat) || '').replace(',', '.')) : null,
+          lon: idxLon !== -1 ? parseFloat(String(cols.at(idxLon) || '').replace(',', '.')) : null
         };
       }).sort((a, b) => a.seqNum - b.seqNum);
 
     const grupos = new Map();
+
     for (const item of registros) {
-      const chave = gerarChaveEndereco(item.addr);
-      if (!grupos.has(chave)) {
-        grupos.set(chave, {
-          addr1: formatarAddressLine1(item.addr), comps: [],
-          bairro: item.bairro, city: item.city, zip: item.zip, seqs: []
-        });
+      const chaveExata = gerarChaveEndereco(item.addr);
+      const partesChave = chaveExata.split(' | ');
+      const ruaNorm = partesChave.at(0) || '';
+      const numNorm = partesChave.at(1) || '';
+
+      let chaveDestino = chaveExata;
+
+      if (!grupos.has(chaveDestino)) {
+        for (const [k, g] of grupos.entries()) {
+          if (g.numNorm === numNorm) {
+            const dist = distanciaMetros(item.lat, item.lon, g.lat, g.lon);
+            const mesmoSobrenome = ruasCompativeis(ruaNorm, g.ruaNorm);
+            const mesmoCepBase = item.zip && g.zip && item.zip.slice(0, 5) === g.zip.slice(0, 5);
+
+            if (dist <= 45 || (mesmoSobrenome && mesmoCepBase)) {
+              chaveDestino = k;
+              break;
+            }
+          }
+        }
       }
-      const g = grupos.get(chave);
+
+      const addr1Formatado = formatarAddressLine1(item.addr);
+
+      if (!grupos.has(chaveDestino)) {
+        grupos.set(chaveDestino, {
+          addr1: addr1Formatado,
+          ruaNorm,
+          numNorm,
+          lat: item.lat,
+          lon: item.lon,
+          comps: [],
+          bairro: item.bairro,
+          city: item.city,
+          zip: item.zip,
+          seqs: []
+        });
+      } else {
+        const gAtual = grupos.get(chaveDestino);
+        if (addr1Formatado.length > gAtual.addr1.length) {
+          gAtual.addr1 = addr1Formatado;
+        }
+      }
+
+      const g = grupos.get(chaveDestino);
       const comp = extrairComplemento(item.addr);
       if (comp && !g.comps.includes(comp)) g.comps.push(comp);
       if (item.seqRaw) g.seqs.push(item.seqRaw);
     }
 
-    const saidaLinhas = Array.of(Array.of('Address Line 1', 'Address Line 2', 'Bairro', 'City', 'Postal Code', 'Pacotes Na Parada').join(','));
+    const cabecalhoSaida = Array.of('Address Line 1', 'Address Line 2', 'Bairro', 'City', 'Postal Code', 'Pacotes Na Parada').join(',');
+    const saidaLinhas = Array.of(cabecalhoSaida);
+
     grupos.forEach(g => {
       let pacotesStr = g.seqs.join(', ');
       if (g.seqs.length >= 5) pacotesStr += `; Total: ${g.seqs.length} pacotes.`;
@@ -277,9 +372,15 @@ document.getElementById('csvInput').addEventListener('change', async function(e)
       ).join(','));
     });
 
+    const nomeBase = file.name.replace(/\.[^/.]+$/, "");
+    const nomeSaida = `${nomeBase}.csv`;
+
     const blob = new Blob(Array.of('\uFEFF' + saidaLinhas.join('\n')), { type: 'text/csv;charset=utf-8;' });
     const btnDownload = document.getElementById('btnDownload');
     btnDownload.href = URL.createObjectURL(blob);
+    btnDownload.download = nomeSaida;
+    btnDownload.textContent = `⬇️ Baixar (${nomeSaida})`;
+
     document.getElementById('resDetalhes').textContent = `${registros.length} pacotes agrupados em ${grupos.size} paradas.`;
     status.textContent = "";
     divRes.style.display = 'block';
