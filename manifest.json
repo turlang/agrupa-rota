@@ -1,0 +1,15 @@
+{
+  "name": "Agrupador SPX → Circuit",
+  "short_name": "Agrupador SPX",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f0f2f5",
+  "theme_color": "#ee4d2d",
+  "icons": [
+    {
+      "src": "https://flaticon.com",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
